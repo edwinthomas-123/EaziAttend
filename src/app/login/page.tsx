@@ -202,6 +202,21 @@ export default function LoginPage() {
                 : "Create Workspace"}
             </button>
           </form>
+
+          <div className="mt-4 border-t border-[#e2e8f0] pt-4">
+            <a
+              href={`${process.env.NEXT_PUBLIC_EAZIHUB_URL || "http://localhost:3014"}/?app=eaziattend`}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B5374] py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5374]/90"
+            >
+              Sign in with WhatsApp (Reverse OTP)
+            </a>
+            <p className="mt-2 text-center text-[11px] text-[#64748b]">
+              Own a business?{" "}
+              <a href={`${process.env.NEXT_PUBLIC_EAZIHUB_URL || "http://localhost:3014"}/onboarding`} className="underline">
+                Create owner account
+              </a>
+            </p>
+          </div>
         </div>
 
         <div className="rounded-2xl border border-[#e2e8f0] bg-white p-4">
