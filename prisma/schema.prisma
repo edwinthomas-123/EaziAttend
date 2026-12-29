@@ -1,0 +1,281 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum PlanTier {
+  FREE
+  STARTER
+  PRO
+}
+
+enum BusinessStatus {
+  ACTIVE
+  SUSPENDED
+  TRIAL
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  OWNER
+  MANAGER
+  EMPLOYEE
+}
+
+enum SalaryMode {
+  MONTHLY_FIXED
+  DAILY_WAGE
+  HOURLY_RATE
+}
+
+enum LatePenaltyType {
+  NONE
+  FLAT_PER_LATE
+  PER_MINUTE
+  THREE_LATES_HALF_DAY
+}
+
+enum AttendanceStatus {
+  PRESENT
+  HALF_DAY
+  ABSENT
+  ON_LEAVE
+  HOLIDAY
+  WEEKLY_OFF
+}
+
+enum LeaveType {
+  PAID
+  CASUAL
+  SICK
+  UNPAID
+  HALF_DAY
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Business {
+  id           String         @id @default(cuid())
+  name         String
+  slug         String         @unique
+  phone        String?
+  address      String?
+  plan         PlanTier       @default(FREE)
+  status       BusinessStatus @default(ACTIVE)
+  hmacSecret   String
+  monthlyFee   Int            @default(0) // in INR
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  branches     Branch[]
+  users        User[]
+  shifts       Shift[]
+  holidays     Holiday[]
+  attendance   AttendanceRecord[]
+  leaves       LeaveRequest[]
+  payrolls     MonthlyPayrollSummary[]
+  auditLogs    AuditLog[]
+}
+
+model Branch {
+  id                   String   @id @default(cuid())
+  businessId           String
+  business             Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name                 String
+  address              String?
+  latitude             Float    @default(28.6139)
+  longitude            Float    @default(77.2090)
+  geofenceRadiusMeters Int      @default(150)
+  qrRefreshSeconds     Int      @default(30)
+  allowStaticQr        Boolean  @default(false)
+  requireSelfie        Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  users                User[]
+  attendance           AttendanceRecord[]
+
+  @@index([businessId])
+}
+
+model Shift {
+  id                    String          @id @default(cuid())
+  businessId            String
+  business              Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name                  String          @default("General Shift")
+  startTime             String          @default("09:30") // HH:mm 24h
+  endTime               String          @default("18:30") // HH:mm 24h
+  graceMinutes          Int             @default(15)
+  halfDayThresholdHours Float           @default(4.5)
+  overtimeMultiplier    Float           @default(1.5)
+  latePenaltyType       LatePenaltyType @default(THREE_LATES_HALF_DAY)
+  latePenaltyValue      Float           @default(0) // INR flat or per-minute
+  weeklyOffDays         Int[]           @default([0]) // 0 = Sunday, 6 = Saturday
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  users                 User[]
+
+  @@index([businessId])
+}
+
+model User {
+  id               String     @id @default(cuid())
+  businessId       String?
+  business         Business?  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId         String?
+  branch           Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  shiftId          String?
+  shift            Shift?     @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  employeeCode     String
+  name             String
+  email            String     @unique
+  phone            String?
+  passwordHash     String
+  role             UserRole   @default(EMPLOYEE)
+  designation      String     @default("Staff")
+  salaryMode       SalaryMode @default(MONTHLY_FIXED)
+  baseSalary       Float      @default(15000) // Monthly INR, Daily INR, or Hourly INR
+  advanceDeduction Float      @default(0)     // Monthly advance/loan deduction in INR
+  paidLeaveQuota   Int        @default(12)
+  casualLeaveQuota Int        @default(6)
+  sickLeaveQuota   Int        @default(6)
+  boundDeviceId    String?
+  deviceBoundAt    DateTime?
+  isActive         Boolean    @default(true)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  attendance       AttendanceRecord[]
+  leaveRequests    LeaveRequest[]          @relation("EmployeeLeaves")
+  reviewedLeaves   LeaveRequest[]          @relation("ReviewedLeaves")
+  payrolls         MonthlyPayrollSummary[]
+  auditLogs        AuditLog[]              @relation("ActorLogs")
+
+  @@index([businessId])
+  @@index([branchId])
+}
+
+model Holiday {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  date       String   // YYYY-MM-DD
+  name       String
+  isPaid     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@unique([businessId, date])
+  @@index([businessId])
+}
+
+model AttendanceRecord {
+  id                 String           @id @default(cuid())
+  businessId         String
+  business           Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId           String?
+  branch             Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  userId             String
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date               String           // YYYY-MM-DD
+  punchInAt          DateTime?
+  punchOutAt         DateTime?
+  breakStartAt       DateTime?
+  totalBreakMinutes  Int              @default(0)
+  workedMinutes      Int              @default(0)
+  overtimeMinutes    Int              @default(0)
+  lateMinutes        Int              @default(0)
+  status             AttendanceStatus @default(PRESENT)
+  verificationMethod String           @default("QR_HMAC") // QR_HMAC | STATIC_QR | MANUAL
+  distanceMeters     Float?
+  deviceId           String?
+  selfieDataUrl      String?
+  isManualOverride   Boolean          @default(false)
+  overrideNote       String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@unique([userId, date])
+  @@index([businessId, date])
+  @@index([branchId, date])
+}
+
+model LeaveRequest {
+  id            String      @id @default(cuid())
+  businessId    String
+  business      Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation("EmployeeLeaves", fields: [userId], references: [id], onDelete: Cascade)
+  type          LeaveType
+  startDate     String      // YYYY-MM-DD
+  endDate       String      // YYYY-MM-DD
+  daysCount     Float       @default(1)
+  reason        String
+  status        LeaveStatus @default(PENDING)
+  reviewedById  String?
+  reviewedBy    User?       @relation("ReviewedLeaves", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewComment String?
+  reviewedAt    DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([businessId, status])
+  @@index([userId])
+}
+
+// Cost-optimized bounded monthly summary per employee (1 row per employee per month)
+model MonthlyPayrollSummary {
+  id               String   @id @default(cuid())
+  businessId       String
+  business         Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month            String   // YYYY-MM
+  daysInMonth      Int
+  presentDays      Float    @default(0)
+  halfDays         Int      @default(0)
+  paidLeaveDays    Float    @default(0)
+  unpaidLeaveDays  Float    @default(0)
+  paidHolidays     Int      @default(0)
+  weeklyOffs       Int      @default(0)
+  lateCount        Int      @default(0)
+  totalLateMinutes Int      @default(0)
+  workedMinutes    Int      @default(0)
+  overtimeMinutes  Int      @default(0)
+  baseEarned       Float    @default(0)
+  overtimePay      Float    @default(0)
+  lateDeduction    Float    @default(0)
+  leaveDeduction   Float    @default(0)
+  advanceDeduction Float    @default(0)
+  netPayable       Float    @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, month])
+  @@index([businessId, month])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  actorId    String
+  actor      User     @relation("ActorLogs", fields: [actorId], references: [id], onDelete: Cascade)
+  action     String   // ATTENDANCE_OVERRIDE | DEVICE_RESET | LEAVE_REVIEW | SALARY_RULE_UPDATE
+  targetType String   // ATTENDANCE | USER | LEAVE | SHIFT
+  targetId   String
+  oldValue   String?
+  newValue   String?
+  reason     String
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
+}

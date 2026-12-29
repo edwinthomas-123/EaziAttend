@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+*.log
+dist/
+coverage/
+
+dev.db
+
+*.db
+
+*.tsbuildinfo
